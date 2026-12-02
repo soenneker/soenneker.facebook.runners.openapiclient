@@ -32,7 +32,7 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Soenneker.Kiota.Util" Version="11.0.211" />
-        <PackageReference Include="Soenneker.OpenApi.Fixer" Version="11.0.463" />
+        <PackageReference Include="Soenneker.OpenApi.Fixer" Version="11.0.464" />
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Soenneker.Facebook.Runners.OpenApiClient.Tests" />
