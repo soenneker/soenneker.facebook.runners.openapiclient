@@ -44,27 +44,26 @@ internal static class FacebookPublishingProfile
         ["Photo DELETE"] = Published()
     };
 
-    internal static void AdjustSpecifications(IDictionary<string, string> specifications)
+    internal static void AdjustSpecifications(IDictionary<string, JsonNode> specifications)
     {
         foreach ((string name, string[] names) in Fields)
         {
-            var node = JsonNode.Parse(specifications[name])!.AsObject();
+            var node = specifications[name].AsObject();
             var fields = node["fields"]!.AsArray();
             for (int i = fields.Count - 1; i >= 0; i--)
                 if (!names.Contains(fields[i]!["name"]!.GetValue<string>(), StringComparer.Ordinal)) fields.RemoveAt(i);
-            specifications[name] = node.ToJsonString();
         }
-        specifications["PublishingResult"] = """{"fields":[{"name":"id","type":"string"},{"name":"post_id","type":"string"},{"name":"success","type":"bool"}]}""";
+        specifications["PublishingResult"] = JsonNode.Parse("""{"fields":[{"name":"id","type":"string"},{"name":"post_id","type":"string"},{"name":"success","type":"bool"}]}""")!;
         var rootFields = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string name in Nodes)
         {
-            if (!specifications.TryGetValue(name, out string? json)) continue;
-            foreach (JsonNode? field in JsonNode.Parse(json)!["fields"]!.AsArray())
+            if (!specifications.TryGetValue(name, out JsonNode? node)) continue;
+            foreach (JsonNode? field in node["fields"]!.AsArray())
                 if (seen.Add(field!["name"]!.GetValue<string>())) rootFields.Add(field.DeepClone());
         }
-        specifications["PublishingNode"] = new JsonObject { ["fields"] = rootFields }.ToJsonString();
-        var page = JsonNode.Parse(specifications["Page"])!.AsObject();
+        specifications["PublishingNode"] = new JsonObject { ["fields"] = rootFields };
+        var page = specifications["Page"].AsObject();
         foreach (JsonObject api in page["apis"]!.AsArray().Cast<JsonObject>())
         {
             if (api["method"]!.GetValue<string>() != "POST") continue;
@@ -79,7 +78,6 @@ internal static class FacebookPublishingProfile
                 else if (name == "scheduled_publish_time") parameters[i]!["type"] = "unsigned int";
             }
         }
-        specifications["Page"] = page.ToJsonString();
 
     }
 

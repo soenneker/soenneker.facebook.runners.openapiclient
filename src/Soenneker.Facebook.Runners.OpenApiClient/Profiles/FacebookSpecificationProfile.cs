@@ -29,7 +29,8 @@ internal static class FacebookSpecificationProfile
             token.ThrowIfCancellationRequested();
             string name = Path.GetFileName(key);
             if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
-            JsonNode root = JsonNode.Parse(json)!;
+            JsonNode root = JsonNode.Parse(json) ?? throw new JsonException("Null specification.");
+            bool changed = false;
             if (root is JsonObject obj && obj["apis"] is JsonArray apis)
             {
                 sourceOperations += apis.Count;
@@ -37,18 +38,24 @@ internal static class FacebookSpecificationProfile
                 {
                     // SDK root return aliases can name missing classes; the node defines the complete root fields.
                     if (api["method"]?.GetValue<string>() == "GET" && string.IsNullOrEmpty(api["endpoint"]?.GetValue<string>()) && api["basePath"] is null)
+                    {
                         api["return"] = name;
+                        changed = true;
+                    }
                     if (api["params"] is JsonArray parameters)
                         foreach (JsonObject parameter in parameters.OfType<JsonObject>())
                         {
-                            if (parameter["name"]?.GetValue<string>() == "creation_id") parameter["type"] = "string";
-                            if (name == "Page" && parameter["name"]?.GetValue<string>() == "scheduled_publish_time") parameter["type"] = "unsigned int";
+                            string? parameterName = parameter["name"]?.GetValue<string>();
+                            if (parameterName == "creation_id") parameter["type"] = "string";
+                            else if (name == "Page" && parameterName == "scheduled_publish_time") parameter["type"] = "unsigned int";
+                            else continue;
+                            changed = true;
                         }
                 }
                 foreach (JsonNode? api in apis)
-                    included.Add((System.Text.Json.Nodes.JsonNode?)new JsonObject { ["node"] = name, ["method"] = api!["method"]!.DeepClone(), ["endpoint"] = api["endpoint"]?.DeepClone() });
+                    included.Add((JsonNode)new JsonObject { ["node"] = name, ["method"] = api!["method"]!.DeepClone(), ["endpoint"] = api["endpoint"]?.DeepClone() });
             }
-            if (!specifications.TryAdd(name, root.ToJsonString())) throw new FormatException($"Duplicate specification '{name}'.");
+            if (!specifications.TryAdd(name, changed ? root.ToJsonString() : json)) throw new FormatException($"Duplicate specification '{name}'.");
         }
         int supplementalOperations = specifications.ContainsKey("IGContainer") ? 0 : 1;
         // Container polling is documented but absent from the SDK node corpus.
@@ -82,6 +89,7 @@ internal static class FacebookSpecificationProfile
         string[] nodes = FacebookPublishingProfile.Nodes;
         HashSet<string> operations = FacebookPublishingProfile.Operations;
         var specifications = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var selected = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         foreach ((string key, string json) in input)
         {
             token.ThrowIfCancellationRequested();
@@ -90,21 +98,33 @@ internal static class FacebookSpecificationProfile
             JsonNode root;
             try { root = JsonNode.Parse(json) ?? throw new JsonException("Null specification."); }
             catch (JsonException exception) { throw new FormatException($"Invalid Meta JSON in '{key}'.", exception); }
+            bool selectedNode = nodes.Contains(name, StringComparer.Ordinal);
+            bool changed = false;
             if (root is JsonObject obj && obj["apis"] is JsonArray apis)
-                for (int i = apis.Count - 1; i >= 0; i--)
-                    if (!operations.Contains(Operation(name, apis[i]!))) apis.RemoveAt(i);
-            if (!specifications.TryAdd(name, root.ToJsonString())) throw new FormatException($"Duplicate specification '{name}'.");
+            {
+                if (!selectedNode && apis.Count != 0)
+                {
+                    apis.Clear();
+                    changed = true;
+                }
+                else
+                    for (int i = apis.Count - 1; i >= 0; i--)
+                        if (!operations.Contains(Operation(name, apis[i]!))) apis.RemoveAt(i);
+            }
+            if (!specifications.TryAdd(name, changed ? root.ToJsonString() : json)) throw new FormatException($"Duplicate specification '{name}'.");
+            if (selectedNode) selected.Add(name, root);
         }
         foreach (string name in nodes)
-            if (name != "IGContainer" && !specifications.ContainsKey(name))
+            if (name != "IGContainer" && !selected.ContainsKey(name))
                 throw new ArgumentException($"Publishing profile requires the '{name}' specification.", nameof(input));
-        FacebookPublishingProfile.AdjustSpecifications(specifications);
+        FacebookPublishingProfile.AdjustSpecifications(selected);
 
         var available = new HashSet<string>(StringComparer.Ordinal);
-        foreach ((string name, string json) in specifications)
+        foreach ((string name, JsonNode root) in selected)
         {
             token.ThrowIfCancellationRequested();
-            if (JsonNode.Parse(json) is not JsonObject obj || obj["apis"] is not JsonArray apis) continue;
+            specifications[name] = root.ToJsonString();
+            if (root is not JsonObject obj || obj["apis"] is not JsonArray apis) continue;
             foreach (JsonNode? api in apis) available.Add(Operation(name, api!));
         }
         string[] missing = operations.Except(available).Order(StringComparer.Ordinal).ToArray();
