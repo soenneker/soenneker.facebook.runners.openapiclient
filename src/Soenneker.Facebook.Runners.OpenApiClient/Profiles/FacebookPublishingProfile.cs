@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace Soenneker.Facebook.Runners.OpenApiClient.Profiles;
@@ -25,6 +24,9 @@ internal static class FacebookPublishingProfile
         "Photo DELETE",
         "User GET accounts"
     };
+    private static readonly JsonNode PublishingResult = JsonNode.Parse("""{"fields":[{"name":"id","type":"string"},{"name":"post_id","type":"string"},{"name":"success","type":"bool"}]}""")!;
+    private static readonly string[] FeedParameters = ["message", "link", "attached_media", "published", "scheduled_publish_time", "unpublished_content_type", "targeting", "feed_targeting"];
+    private static readonly string[] PhotoParameters = ["url", "message", "caption", "published", "scheduled_publish_time", "alt_text_custom", "temporary"];
     private static readonly Dictionary<string, string[]> Fields = new(StringComparer.Ordinal)
     {
         ["Page"] = ["id", "name", "access_token", "link"],
@@ -51,9 +53,9 @@ internal static class FacebookPublishingProfile
             var node = specifications[name].AsObject();
             var fields = node["fields"]!.AsArray();
             for (int i = fields.Count - 1; i >= 0; i--)
-                if (!names.Contains(fields[i]!["name"]!.GetValue<string>(), StringComparer.Ordinal)) fields.RemoveAt(i);
+                if (Array.IndexOf(names, fields[i]!["name"]!.GetValue<string>()) < 0) fields.RemoveAt(i);
         }
-        specifications["PublishingResult"] = JsonNode.Parse("""{"fields":[{"name":"id","type":"string"},{"name":"post_id","type":"string"},{"name":"success","type":"bool"}]}""")!;
+        specifications["PublishingResult"] = PublishingResult.DeepClone();
         var rootFields = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string name in Nodes)
@@ -64,17 +66,18 @@ internal static class FacebookPublishingProfile
         }
         specifications["PublishingNode"] = new JsonObject { ["fields"] = rootFields };
         var page = specifications["Page"].AsObject();
-        foreach (JsonObject api in page["apis"]!.AsArray().Cast<JsonObject>())
+        foreach (JsonNode? item in page["apis"]!.AsArray())
         {
+            var api = (JsonObject)item!;
             if (api["method"]!.GetValue<string>() != "POST") continue;
             string[] allowed = api["endpoint"]!.GetValue<string>() == "feed"
-                ? ["message", "link", "attached_media", "published", "scheduled_publish_time", "unpublished_content_type", "targeting", "feed_targeting"]
-                : ["url", "message", "caption", "published", "scheduled_publish_time", "alt_text_custom", "temporary"];
+                ? FeedParameters
+                : PhotoParameters;
             var parameters = api["params"]!.AsArray();
             for (int i = parameters.Count - 1; i >= 0; i--)
             {
                 string name = parameters[i]!["name"]!.GetValue<string>();
-                if (!allowed.Contains(name, StringComparer.Ordinal)) parameters.RemoveAt(i);
+                if (Array.IndexOf(allowed, name) < 0) parameters.RemoveAt(i);
                 else if (name == "scheduled_publish_time") parameters[i]!["type"] = "unsigned int";
             }
         }

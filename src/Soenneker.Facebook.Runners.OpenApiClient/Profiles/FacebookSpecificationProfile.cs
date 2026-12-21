@@ -34,8 +34,9 @@ internal static class FacebookSpecificationProfile
             if (root is JsonObject obj && obj["apis"] is JsonArray apis)
             {
                 sourceOperations += apis.Count;
-                foreach (JsonObject api in apis.OfType<JsonObject>())
+                foreach (JsonNode? node in apis)
                 {
+                    if (node is not JsonObject api) continue;
                     // SDK root return aliases can name missing classes; the node defines the complete root fields.
                     if (api["method"]?.GetValue<string>() == "GET" && string.IsNullOrEmpty(api["endpoint"]?.GetValue<string>()) && api["basePath"] is null)
                     {
@@ -43,8 +44,9 @@ internal static class FacebookSpecificationProfile
                         changed = true;
                     }
                     if (api["params"] is JsonArray parameters)
-                        foreach (JsonObject parameter in parameters.OfType<JsonObject>())
+                        foreach (JsonNode? item in parameters)
                         {
+                            if (item is not JsonObject parameter) continue;
                             string? parameterName = parameter["name"]?.GetValue<string>();
                             if (parameterName == "creation_id") parameter["type"] = "string";
                             else if (name == "Page" && parameterName == "scheduled_publish_time") parameter["type"] = "unsigned int";
@@ -70,8 +72,10 @@ internal static class FacebookSpecificationProfile
         if (options.NodeTypes is not null) throw new ArgumentException("Full API profiles cannot restrict NodeTypes; use the converter directly for custom subsets.", nameof(options));
         MetaOpenApiConversionResult result = converter.Convert(specifications, effective);
         var paths = result.Document["paths"]!.AsObject();
-        int emittedOperations = paths.SelectMany(path => path.Value!.AsObject())
-            .Sum(operation => operation.Value?["x-meta-operations"]?.AsArray().Count ?? 0);
+        int emittedOperations = 0;
+        foreach (var path in paths)
+            foreach (var operation in path.Value!.AsObject())
+                emittedOperations = checked(emittedOperations + (operation.Value?["x-meta-operations"]?.AsArray().Count ?? 0));
         if (emittedOperations != included.Count + supplementalOperations)
             throw new InvalidOperationException($"Coverage mismatch: expected {included.Count + supplementalOperations} source operations, emitted {emittedOperations}.");
         result.Document["x-meta-source"] = new JsonObject
