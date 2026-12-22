@@ -105,10 +105,8 @@ public sealed class FileOperationsUtil(
                 throw new InvalidOperationException("The generated directory cannot be a link.");
             await directoryUtil.DeleteIfExists(destination, cancellationToken);
             await directoryUtil.CopyDirectory(generated, destination, cancellationToken: cancellationToken);
-            if (!await dotnet.Restore(project, cancellationToken: cancellationToken))
-                throw new InvalidOperationException("The generated client could not be restored.");
-            if (!await dotnet.Build(project, true, "Release", false, cancellationToken: cancellationToken))
-                throw new InvalidOperationException("The generated client did not build successfully.");
+            if (!await dotnet.Build(project, true, "Release", restore: true, cancellationToken: cancellationToken))
+                throw new InvalidOperationException("The generated client failed to restore or build.");
 
             if (configuration.GetValue<bool>("Facebook:Push"))
             {
